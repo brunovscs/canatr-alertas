@@ -1,0 +1,41 @@
+name: Vigia do robô
+
+# MODELO para o repositório SÓ DE ALERTAS (ex.: brunovscs/canatr-alertas), em .github/workflows/vigia-robo.yml.
+# Quem vigia o vigia: uma vez por dia (7h de Cuiabá) e quando pedido, consulta a página pública /monitor do robô.
+# FALHA (e o GitHub manda e-mail) se o robô não responder (Cloudflare fora, robô apagado, endereço errado), se a
+# monitoração do site estiver parada ou atrasada, ou se o último aviso de queda/volta não foi entregue (token vencido
+# ou recusado, repositório errado, teto de avisos atingido). Não imprime o endereço do robô.
+# Segredo do repositório de alertas: ROBO_URL = https://canatr-whatsapp.<conta>.workers.dev (só isso).
+on:
+  schedule:
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  vigiar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Conferir a monitoração do robô
+        env:
+          ROBO_URL: ${{ secrets.ROBO_URL }}
+        run: |
+          case "$ROBO_URL" in
+            https://*) ;;
+            *) echo "::error title=Vigia do robô::Falta o segredo ROBO_URL (endereço https do robô) no repositório de alertas."
+               echo "Falta o segredo ROBO_URL." >> "$GITHUB_STEP_SUMMARY"; exit 1 ;;
+          esac
+          URL="${ROBO_URL%/}/monitor"
+          CODIGO=$(curl -s -o "$RUNNER_TEMP/monitor.json" -w '%{http_code}' --max-time 20 --retry 2 --retry-delay 10 "$URL" 2>/dev/null) || CODIGO=000
+          CORPO=$(head -c 300 "$RUNNER_TEMP/monitor.json" 2>/dev/null | tr -cd '[:print:]' || true)
+          if [ "$CODIGO" = "200" ]; then
+            echo "Robô no ar e monitoração do site em dia: $CORPO" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$CODIGO" = "000" ]; then MSG="O robô do WhatsApp não respondeu (Cloudflare fora, robô apagado ou endereço errado)."
+          else MSG="A monitoração do robô precisa de atenção (HTTP $CODIGO): $CORPO"; fi
+          echo "::error title=Vigia do robô::$MSG"
+          echo "$MSG" >> "$GITHUB_STEP_SUMMARY"
+          exit 1

@@ -1,0 +1,42 @@
+name: Alerta do site
+
+# MODELO para o repositório SÓ DE ALERTAS (ex.: brunovscs/canatr-alertas), em .github/workflows/alerta-site.yml.
+# Não roda no repositório do CANATR (revisão complementar da P04, 18/12/2026).
+# Quem dispara é o robô do WhatsApp (Cloudflare), quando a monitoração do /saude vê o site cair ou voltar, com um
+# token de granularidade fina que só alcança o repositório de alertas. Este fluxo FALHA DE PROPÓSITO: o GitHub manda
+# e-mail a quem disparou (o dono do token) quando um fluxo falha. Não usa segredo, não tem permissão nenhuma no
+# repositório e não toca o site, o robô nem o código do CANATR.
+run-name: "Site ${{ inputs.tipo == 'fora' && 'FORA DO AR' || 'de volta ao ar' }} (${{ inputs.quando }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      tipo:
+        description: "fora ou voltou"
+        required: true
+        type: choice
+        options: [fora, voltou]
+      quando:
+        description: "Data e hora (horário de Cuiabá)"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  avisar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Avisar por e-mail (este passo falha de propósito)
+        env:
+          TIPO: ${{ inputs.tipo }}
+          QUANDO: ${{ inputs.quando }}
+        run: |
+          # uma linha só, só caracteres visíveis e no máximo 80 (nada que o texto traga vira comando do GitHub)
+          QUANDO=$(printf '%s' "$QUANDO" | tr -cd '[:print:]' | cut -c1-80)
+          if [ "$TIPO" = "fora" ]; then MSG="O site do CANATR está FORA DO AR desde $QUANDO."; else MSG="O site do CANATR voltou ao ar em $QUANDO."; fi
+          echo "::error title=Monitoração do site::$MSG"
+          echo "$MSG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Este fluxo falha de propósito para o GitHub mandar o e-mail. Detalhes na página /teste do robô." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
